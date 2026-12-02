@@ -165,7 +165,7 @@ A tag such as `@v4` can be repointed by whoever controls the action's repository
 The Renovate bot opens a PR for every pin it can update: npm packages and `bun.lock` (including `overrides`), action SHAs, the bun and Node versions in the workflows, and the `# renovate:`-commented tool versions and hashes. Its config is in two places, each with the reason for every rule beside it:
 
 - **The shared preset, [`pensarai/renovate-config`](https://github.com/pensarai/renovate-config) (`default.json5`), is the policy for every Pensar repo**: the release-age wait, no auto-merge, exact pins and digests, security fixes, lockfile maintenance, the dependency dashboard, the shared groups, and the managers for `# renovate:` comments. This repo extends it as `github>pensarai/renovate-config:default.json5`. Change policy there, in a PR to that repo: a change there changes upgrades in every repo as soon as it merges.
-- **[`.github/renovate.json5`](.github/renovate.json5) is surface's own** and adds only what is specific to this repo: the test fixtures it ignores, `peerDependencies` kept as ranges, and the Node-major PR note. A rule another repo would need goes in the preset, not here.
+- **[`.github/renovate.json5`](.github/renovate.json5) is surface's own** and adds only what is specific to this repo: the test fixtures it ignores and the Node-major PR note. A rule another repo would need goes in the preset, not here.
 
 An upgrade is a reviewed change of its own, so a stale pin is fixed through the bot, not alongside unrelated work.
 
@@ -174,7 +174,7 @@ An upgrade is a reviewed change of its own, so a stale pin is fixed through the 
 - **Nothing auto-merges.** A human reviews and merges every bot PR, security fixes included. Do not set `automerge`, and do not merge a bot PR yourself.
 - **Grouped PRs** move related packages together (bun, Node, lint tooling, and the other groups the preset names). A grouped PR is reviewed and merged whole; to hold one package back, say so on the PR or the dashboard rather than editing the bot's branch.
 - **Reviewing a bot PR**: read the release notes it links for breaking changes, and the `bun.lock` diff (only the named packages and what they pull in). Check that CI, including `vulnerable-dependencies`, is green. Every merged upgrade of a `dependencies` entry ships to users in the next release. A Node major carries a PR note naming what to change by hand in the same PR; do it.
-- **`peerDependencies` stay ranges.** Renovate widens a peer range (`^5` to `^5 || ^6`) instead of pinning it. Merge that only once surface works with the new major.
+- **`peerDependencies` stay ranges.** The preset widens a peer range (`^5` to `^5 || ^6`) instead of pinning it. Merge that only once surface works with the new major.
 - **`engines` is a floor, not a pin**, and Renovate leaves it alone. Change it by hand, in its own PR, when surface drops support for an old Node.
 - **The test fixtures are not managed.** `__fixtures__/` and `scripts/fixtures/` hold manifests the extractors and the smoke test read as test input; their versions change only with the test that uses them.
 

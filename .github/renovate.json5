@@ -25,12 +25,6 @@
 
   packageRules: [
     {
-      // surface is a published package: a peer range says which versions a
-      // consumer may bring, so it is widened, never pinned.
-      matchDepTypes: ["peerDependencies"],
-      rangeStrategy: "widen",
-    },
-    {
       // The repo contract in AGENTS.md names the Node version CI runs.
       matchDepNames: ["node"],
       matchUpdateTypes: ["major"],
