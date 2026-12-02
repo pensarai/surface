@@ -1,0 +1,34 @@
+// Renovate opens upgrade PRs for every pin it can read here; a human reviews
+// and merges each one. The policy and the managers every Pensar repo shares
+// are in the preset this extends (github.com/pensarai/renovate-config); this
+// file holds only what is specific to surface.
+// Agent rules for bot PRs, hand-bumped pins and `# renovate:` comments:
+// AGENTS.md, "Upgrades — Renovate".
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["github>pensarai/renovate-config:default.json5"],
+
+  // Test inputs, not dependencies: the extractors and the smoke test read
+  // these manifests as they are. This list replaces the one
+  // config:recommended sets, so its entries are repeated here.
+  ignorePaths: [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "scripts/fixtures/**",
+  ],
+
+  packageRules: [
+    {
+      // surface is a published package: a peer range says which versions a
+      // consumer may bring, so it is widened, never pinned.
+      matchDepTypes: ["peerDependencies"],
+      rangeStrategy: "widen",
+    },
+  ],
+}
