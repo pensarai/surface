@@ -60,8 +60,11 @@ jobs:
       - name: Audit workflows and local actions
         uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
         with:
-          # renovate: datasource=github-releases depName=zizmorcore/zizmor extractVersion=^v(?<version>.+)$
-          version: 1.32.0
+          # The zizmor release this action commit bundles, installed from its
+          # hash-locked requirements (1.32.0 at v0.8.1). The action installs
+          # only versions it bundles a lock for, so zizmor moves with the
+          # action SHA: no `# renovate:` comment here.
+          version: latest
           # Pedantic reports an image pinned to a tag instead of a digest.
           persona: pedantic
           advanced-security: false
