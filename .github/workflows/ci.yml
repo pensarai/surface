@@ -24,7 +24,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -60,7 +60,11 @@ jobs:
       - name: Audit workflows and local actions
         uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
         with:
-          version: 1.32.0
+          # The zizmor release this action commit bundles, installed from its
+          # hash-locked requirements (1.32.0 at v0.8.1). The action installs
+          # only versions it bundles a lock for, so zizmor moves with the
+          # action SHA: no `# renovate:` comment here.
+          version: latest
           # Pedantic reports an image pinned to a tag instead of a digest.
           persona: pedantic
           advanced-security: false
@@ -90,14 +94,15 @@ jobs:
       # osv-scanner_SHA256SUMS before it runs.
       - name: Install osv-scanner
         env:
-          OSV_SCANNER_VERSION: 2.7.1
+          # renovate: datasource=github-release-attachments depName=google/osv-scanner
+          OSV_SCANNER_VERSION: v2.7.1
           OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/osv-bin"
           mkdir -p "$bin"
           curl -fsSL -o "$bin/osv-scanner" \
-            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+            "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
           echo "${OSV_SCANNER_SHA256}  $bin/osv-scanner" | sha256sum -c -
           chmod +x "$bin/osv-scanner"
           echo "$bin" >> "$GITHUB_PATH"
