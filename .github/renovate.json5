@@ -30,5 +30,13 @@
       matchDepTypes: ["peerDependencies"],
       rangeStrategy: "widen",
     },
+    {
+      // The repo contract in AGENTS.md names the Node version CI runs.
+      matchDepNames: ["node"],
+      matchUpdateTypes: ["major"],
+      prBodyNotes: [
+        "Change the Node version CI uses in `AGENTS.md`'s repo contract (Bootstrap row) to match.",
+      ],
+    },
   ],
 }

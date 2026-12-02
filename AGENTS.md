@@ -160,6 +160,34 @@ A tag such as `@v4` can be repointed by whoever controls the action's repository
 - **Before adding a dependency**, check that a few lines of our own code would not do, that the package is maintained and widely used, and whether it runs an install script. Bun runs install scripts only for trusted packages. With no `trustedDependencies` in `package.json`, as here today, those are the packages on Bun's built-in default list (`bun pm default-trusted`). Defining `trustedDependencies` replaces that list, so the first time one is added, also list every default-trusted package we still need. A trusted package runs code on every machine that installs, so say why in the PR.
 - **Run tools from the lockfile**: after `bun install`, `bunx <tool>` runs the installed, pinned version of a package we depend on. If the package is not installed, `bunx` downloads whatever version is current, so install first or name the version (`bunx <tool>@<version>`). Do not `bunx` or `npx` a package that is not in `bun.lock`.
 
+## Upgrades — Renovate
+
+The Renovate bot opens a PR for every pin it can update: npm packages and `bun.lock` (including `overrides`), action SHAs, the bun and Node versions in the workflows, and the `# renovate:`-commented tool versions and hashes. Its config is in two places, each with the reason for every rule beside it:
+
+- **The shared preset, [`pensarai/renovate-config`](https://github.com/pensarai/renovate-config) (`default.json5`), is the policy for every Pensar repo**: the release-age wait, no auto-merge, exact pins and digests, security fixes, lockfile maintenance, the dependency dashboard, the shared groups, and the managers for `# renovate:` comments. This repo extends it as `github>pensarai/renovate-config:default.json5`. Change policy there, in a PR to that repo: a change there changes upgrades in every repo as soon as it merges.
+- **[`.github/renovate.json5`](.github/renovate.json5) is surface's own** and adds only what is specific to this repo: the test fixtures it ignores, `peerDependencies` kept as ranges, and the Node-major PR note. A rule another repo would need goes in the preset, not here.
+
+An upgrade is a reviewed change of its own, so a stale pin is fixed through the bot, not alongside unrelated work.
+
+- **Do not hand-bump a version inside a feature PR.** If a feature needs a newer release, land the upgrade first in its own PR (Renovate's, or a hand-written one held to the same release-age wait), then build on it.
+- **The release-age wait**: no branch or PR exists until a release is 7 days old, 14 for a major. Security fixes (`vulnerabilityAlerts`) skip the wait and open at once; bun's own 7-day `minimumReleaseAge` in `bunfig.toml` still applies to the lockfile, so such a PR can fail to install until the release is old enough. Do not shorten or bypass either wait (`minimumReleaseAge`, `internalChecksFilter`, a package rule, or ticking a pending update on the dependency dashboard issue), and do not add to `minimumReleaseAgeExcludes` without asking.
+- **Nothing auto-merges.** A human reviews and merges every bot PR, security fixes included. Do not set `automerge`, and do not merge a bot PR yourself.
+- **Grouped PRs** move related packages together (bun, Node, lint tooling, and the other groups the preset names). A grouped PR is reviewed and merged whole; to hold one package back, say so on the PR or the dashboard rather than editing the bot's branch.
+- **Reviewing a bot PR**: read the release notes it links for breaking changes, and the `bun.lock` diff (only the named packages and what they pull in). Check that CI, including `vulnerable-dependencies`, is green. Every merged upgrade of a `dependencies` entry ships to users in the next release. A Node major carries a PR note naming what to change by hand in the same PR; do it.
+- **`peerDependencies` stay ranges.** Renovate widens a peer range (`^5` to `^5 || ^6`) instead of pinning it. Merge that only once surface works with the new major.
+- **`engines` is a floor, not a pin**, and Renovate leaves it alone. Change it by hand, in its own PR, when surface drops support for an old Node.
+- **The test fixtures are not managed.** `__fixtures__/` and `scripts/fixtures/` hold manifests the extractors and the smoke test read as test input; their versions change only with the test that uses them.
+
+**Adding a pinned version or download** that no built-in manager reads, put a `# renovate:` comment directly above it in a shape a manager in the preset matches, or Renovate never sees it:
+
+- A tool in a workflow: the comment, then `<TOOL>_VERSION:` and, for a download, `<TOOL>_SHA256:` on the next line, so the version and hash move together: `# renovate: datasource=github-release-attachments depName=<owner>/<repo>`. The version is the exact release tag, `v` included, and the download URL uses it as is. Not `github-releases` for a download, whose digest is a commit, not the file's SHA-256.
+- An action's `version:` input: `# renovate: datasource=github-releases depName=<owner>/<repo>`, with `extractVersion=^v(?<version>.+)$` when the tag has a `v` and the input does not. `zizmorcore/zizmor-action`'s `version:` needs `depName=zizmorcore/zizmor`: the preset turns off the image the action manager would read there.
+- `bun-version` and `node-version` in `setup-bun` and `setup-node` are read without a comment, as long as they are versions, not `latest`.
+
+Keep each comment true: when you move, rename or reformat a pinned line, move its comment with it and keep the `depName` and datasource matching what is downloaded. A pin that fits none of these shapes is bumped by hand: change its version and hash in one commit, take the hash from the vendor's published checksum where there is one, and confirm it by hashing the file yourself. Better, give it a shape a manager reads.
+
+After changing `.github/renovate.json5`, run `docker run --rm -v "$PWD:/w:ro" -w /w --entrypoint renovate-config-validator renovate/renovate:<version> --strict --no-global .github/renovate.json5` (without `--no-global` it checks the file as self-hosted global config), and check that a lookup dry run (`RENOVATE_PLATFORM=local`, `RENOVATE_DRY_RUN=lookup`, in a scratch copy) finds the pin you added.
+
 ## Vulnerable dependencies — the osv gate
 
 The `vulnerable-dependencies` CI job runs `scripts/osv-gate.mjs` on every PR. It scans `bun.lock` and the merge base's copy together in one offline `osv-scanner` run, so both use the same exceptions and advisory database, and fails when the PR introduces a critical or high advisory (CVSS 7.0 and up) or any malware advisory, dev dependencies included. GitHub's dependency graph reads only `package.json`, so a clean Dependabot page does not mean a clean lockfile; this gate reads every locked package. Run it locally with `bun run check:osv-gate` (needs `osv-scanner` on your `PATH`).
