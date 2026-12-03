@@ -8,7 +8,7 @@ import type {
   ParamInfo,
 } from "./types.ts";
 
-const INTERNAL_PREFIXES = ["/_", "/internal/", "/debug/", "/__"];
+const INTERNAL_PREFIXES = ["/_", "/internal/", "/debug/"];
 
 const AUTH_PATTERNS = [
   /@login_required/i,
