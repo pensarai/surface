@@ -6,7 +6,7 @@ import { detectDirectories } from "./detectors/directory.ts";
 
 export { createResolver } from "./resolver.ts";
 
-export type ServiceDetector = (
+type ServiceDetector = (
   repoPath: string,
   ctx: ScanContext,
   existing: ServiceInfo[],
