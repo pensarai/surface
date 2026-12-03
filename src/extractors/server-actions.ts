@@ -6,7 +6,7 @@ import { SKIP_DIRS } from "../scan-context.ts";
 
 const SA_DIR_NAMES = new Set(["serveractions"]);
 
-export function findServerActionDirs(root: string): string[] {
+function findServerActionDirs(root: string): string[] {
   const results: string[] = [];
 
   function walk(dir: string) {
