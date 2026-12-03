@@ -82,7 +82,7 @@ function workspacePatterns(manifests) {
  * Names of the packages the root manifest declares as workspace members. A
  * manifest elsewhere in the repository is a separate project, not a member.
  */
-export function workspacePackageNames(manifests) {
+function workspacePackageNames(manifests) {
   const patterns = workspacePatterns(manifests);
   const names = new Set();
   for (const { path, pkg } of manifests) {
