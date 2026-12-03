@@ -5,7 +5,7 @@
 // and TTY detection per the project's security invariants.
 // ---------------------------------------------------------------------------
 
-export const HAS_COLOR =
+const HAS_COLOR =
   process.env.FORCE_COLOR !== undefined ||
   (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
 
@@ -22,10 +22,6 @@ export const C = {
   gray: ansi("\x1b[90m"),
   yellow: ansi("\x1b[33m"),
   green: ansi("\x1b[32m"),
-  red: ansi("\x1b[31m"),
-  magenta: ansi("\x1b[35m"),
-  cyan: ansi("\x1b[36m"),
-  blue: ansi("\x1b[34m"),
   bgGreen: ansi("\x1b[42m"),
   bgYellow: ansi("\x1b[43m"),
   bgBlue: ansi("\x1b[44m"),
