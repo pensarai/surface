@@ -82,8 +82,6 @@ function matchFile(
   const content = readFileSafe(join(repoRoot, file));
   const funcs = content ? findFunctions(content, extname(file)) : [];
 
-  const firstFuncLine = funcs.length > 0 ? funcs[0]!.line : 0;
-
   for (const hunk of hunks) {
     // Tier 1: Territory match
     if (matchByTerritory(hunk, territories, matched)) continue;
