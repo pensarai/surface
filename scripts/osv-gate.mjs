@@ -96,7 +96,7 @@ export function findingsFromScan(scan) {
   return findings;
 }
 
-export const packageVersions = (scan) =>
+const packageVersions = (scan) =>
   new Set(
     packagesOf(scan).map((p) => `${p.package.name}@${p.package.version}`),
   );
