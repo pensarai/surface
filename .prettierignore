@@ -3,3 +3,9 @@ dist
 build
 bun.lock
 scripts/fixtures
+# Copied verbatim from pensarai/console, apart from repo settings, so the
+# copies stay comparable; console's Prettier style formats them.
+scripts/osv-gate.ts
+scripts/osv-gate.test.ts
+scripts/security-findings.ts
+scripts/security-findings.test.ts
