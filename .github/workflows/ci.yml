@@ -32,7 +32,13 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - run: bun run lint
+      # `bun run lint` runs these two; separate steps name what failed.
+      - run: bun run lint:eslint
+
+      # Every accepted advisory starts with its category, and a dated entry
+      # fails after its date (docs/agents/dependencies.md).
+      - name: OSV exceptions
+        run: bun run check:osv-config
 
       - run: bun run tsc
 

@@ -6,8 +6,10 @@
 #
 # The run is the record; nothing is posted anywhere. It fails when a finding
 # no exception accepts, or a scan that did not complete, is found, with the
-# reason in the failing step. Nothing here blocks a PR or a release. No
-# secrets beyond the run's GITHUB_TOKEN.
+# reason in the failing step. It also counts stale osv-scanner.toml entries
+# (ones that hid no finding), as information that never fails the run.
+# Nothing here blocks a PR or a release. No secrets beyond the run's
+# GITHUB_TOKEN.
 #
 # Surface is public, so both calls set `redact: true`: the logs and summary
 # show only pass or fail and counts, and no findings artifact is kept. The
@@ -19,10 +21,10 @@ name: Daily security scan
 
 on:
   schedule:
-    # 9am Eastern in winter (EST), 10am in summer (EDT): GitHub cron is UTC and
-    # ignores DST. A finding then arrives with the working day ahead. The same
-    # time as the other Pensar repos' daily scans.
-    - cron: "0 14 * * *"
+    # 8:52am Eastern in winter (EST), 9:52am in summer (EDT): GitHub cron is UTC and
+    # ignores DST. A finding then arrives with the working day ahead, after
+    # Grype's database has built.
+    - cron: "52 13 * * *"
   workflow_dispatch:
 
 concurrency:
