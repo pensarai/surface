@@ -1,0 +1,16 @@
+{
+  // The scripts copied verbatim from pensarai/console, checked with console's
+  // setting: its tsconfig does not set noUncheckedIndexedAccess, so these
+  // copies stay unchanged. `bun run tsc` runs this after tsconfig.json.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": false
+  },
+  "include": [
+    "scripts/osv-gate.ts",
+    "scripts/osv-gate.test.ts",
+    "scripts/security-findings.ts",
+    "scripts/security-findings.test.ts"
+  ],
+  "exclude": []
+}
