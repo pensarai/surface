@@ -31,6 +31,10 @@
     "dist",
     "build",
     "scripts/fixtures",
-    "src/extractors/__fixtures__"
+    "src/extractors/__fixtures__",
+    // Copied verbatim from pensarai/console, whose tsconfig does not set
+    // noUncheckedIndexedAccess; vitest still runs them.
+    "scripts/osv-gate.test.ts",
+    "scripts/security-findings.test.ts"
   ]
 }

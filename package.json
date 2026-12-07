@@ -32,7 +32,7 @@
   },
   "scripts": {
     "build": "tsup && node scripts/postbuild.mjs",
-    "lint": "eslint src/",
+    "lint": "eslint src/ && bun run check:osv-config",
     "lint:fix": "eslint src/ --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -42,7 +42,8 @@
     "test:smoke": "node scripts/smoke-test.mjs",
     "prepublishOnly": "npm run build && npm run test:smoke",
     "check:dependency-pins": "node scripts/check-dependency-pins.mjs",
-    "check:osv-gate": "node scripts/osv-gate.mjs"
+    "check:osv-gate": "bun --bun scripts/osv-gate.ts",
+    "check:osv-config": "bun --bun scripts/osv-gate.ts --check-config"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
