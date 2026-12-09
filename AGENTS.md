@@ -40,10 +40,10 @@ Rules that apply to one area or one kind of change live in `docs/agents/<topic>.
 
 **By path**
 
-| Changing                                                                                                                                                                                                                          | Open                                                 |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `.github/`                                                                                                                                                                                                                        | [`github-actions.md`](docs/agents/github-actions.md) |
-| `package.json`, `bun.lock`, `bunfig.toml`, `osv-scanner.toml`, `.github/renovate.json5`, `scripts/osv-gate.ts`, `scripts/security-findings.ts`, `scripts/check-dependency-pins.mjs`, a `# renovate:` comment or a pinned download | [`dependencies.md`](docs/agents/dependencies.md)     |
+| Changing                                                                                                                                                                                                                                            | Open                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `.github/`                                                                                                                                                                                                                                          | [`github-actions.md`](docs/agents/github-actions.md) |
+| `package.json`, `bun.lock`, `bunfig.toml`, `osv-scanner.toml`, `.github/renovate.json5`, `scripts/osv-gate.ts`, `scripts/osv.ts`, `scripts/security-findings.ts`, `scripts/check-dependency-pins.mjs`, a `# renovate:` comment or a pinned download | [`dependencies.md`](docs/agents/dependencies.md)     |
 
 ## Commands
 
