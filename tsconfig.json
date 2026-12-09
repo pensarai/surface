@@ -37,6 +37,8 @@
     // console's setting.
     "scripts/osv-gate.ts",
     "scripts/osv-gate.test.ts",
+    "scripts/osv.ts",
+    "scripts/osv.test.ts",
     "scripts/security-findings.ts",
     "scripts/security-findings.test.ts"
   ]
