@@ -13,3 +13,4 @@ scripts/security-findings.ts
 scripts/security-findings.test.ts
 scripts/pre-commit.ts
 scripts/pre-commit.test.ts
+scripts/shellcheck.test.ts

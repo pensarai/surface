@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -82,6 +83,54 @@ describe('stagedFiles', () => {
     expect(stagedFiles(repo, true)).toEqual({ fix: [], check: ['added.ts'] });
   });
 
+  it('reads a file whose name is a pattern as that file, not the ones it matches', async () => {
+    write('Ab.md', '# A\n');
+    write('[A]b.md', '# Bracket\n\n\n\ntext\n');
+    git('add', 'Ab.md', '[A]b.md');
+
+    expect(stagedFiles(repo).fix).toEqual(['Ab.md', '[A]b.md']);
+    expect(await new Hook(repo).fix(['[A]b.md'])).toBe(true);
+    expect(git('cat-file', 'blob', ':[A]b.md')).toBe('# Bracket\n\ntext');
+    expect(git('cat-file', 'blob', ':Ab.md')).toBe('# A');
+  });
+
+  it('reads staged names under a pathspec mode set in the environment', async () => {
+    write('[A]b.md', '# Bracket\n\n\n\ntext\n');
+    git('add', '[A]b.md');
+    const saved = process.env.GIT_ICASE_PATHSPECS;
+    process.env.GIT_ICASE_PATHSPECS = '1';
+    try {
+      expect(stagedFiles(repo).fix).toEqual(['[A]b.md']);
+      expect(await new Hook(repo).fix(['[A]b.md'])).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.GIT_ICASE_PATHSPECS;
+      else process.env.GIT_ICASE_PATHSPECS = saved;
+    }
+    expect(git('cat-file', 'blob', ':[A]b.md')).toBe('# Bracket\n\ntext');
+  });
+
+  it('skips a file replaced by a symlink, even with a tab in its name', () => {
+    write('a\tb.md', '# Tab\n');
+    git('add', 'a\tb.md');
+    git('commit', '-q', '-m', 'tab');
+    unlinkSync(join(repo, 'a\tb.md'));
+    symlinkSync('kept.ts', join(repo, 'a\tb.md'));
+    git('add', 'a\tb.md');
+
+    expect(stagedFiles(repo)).toEqual({ fix: [], check: [] });
+  });
+
+  it('fixes a symlink replaced by a regular file', () => {
+    symlinkSync('kept.ts', join(repo, 'link.ts'));
+    git('add', 'link.ts');
+    git('commit', '-q', '-m', 'link');
+    unlinkSync(join(repo, 'link.ts'));
+    write('link.ts', 'export const l = 1;\n');
+    git('add', 'link.ts');
+
+    expect(stagedFiles(repo)).toEqual({ fix: ['link.ts'], check: [] });
+  });
+
   it('returns nothing when nothing is staged', () => {
     write('kept.ts', 'export const a = 2;\n');
     expect(stagedFiles(repo)).toEqual({ fix: [], check: [] });
@@ -95,10 +144,18 @@ describe('eslintTargets', () => {
         'src/cli.ts',
         'src/extractors/express.ts',
         'src/loader.mjs',
+        'src/module.mts',
+        'src/common.cts',
         'scripts/pre-commit.ts',
         'README.md',
       ])
-    ).toEqual(['src/cli.ts', 'src/extractors/express.ts', 'src/loader.mjs']);
+    ).toEqual([
+      'src/cli.ts',
+      'src/extractors/express.ts',
+      'src/loader.mjs',
+      'src/module.mts',
+      'src/common.cts',
+    ]);
   });
 
   it('matches the directories `bun run lint:eslint` lints', () => {
@@ -119,15 +176,20 @@ describe('isTemporaryIndex', () => {
 });
 
 describe('install-git-hooks.sh', () => {
-  const install = () => {
-    const env: NodeJS.ProcessEnv = {
+  const hooksDir = () => join(repo, '.git', 'hooks');
+  const hookFile = () => join(hooksDir(), 'pre-commit');
+  const env = () => {
+    const vars: NodeJS.ProcessEnv = {
       ...process.env,
       GIT_CONFIG_GLOBAL: join(repo, 'global.gitconfig'),
     };
-    delete env.CI;
+    delete vars.CI;
+    return vars;
+  };
+  const install = (cwd = repo) => {
     const result = spawnSync('bash', [INSTALLER], {
-      cwd: repo,
-      env,
+      cwd,
+      env: env(),
       encoding: 'utf8',
     });
     const hooksPath = spawnSync(
@@ -137,19 +199,117 @@ describe('install-git-hooks.sh', () => {
     ).stdout.trim();
     return { status: result.status, stderr: result.stderr, hooksPath };
   };
-  const hooksDir = () => {
-    const hooks = join(repo, '.git', 'hooks');
-    mkdirSync(hooks, { recursive: true });
-    return hooks;
+  const isShim = () =>
+    existsSync(hookFile()) &&
+    readFileSync(hookFile(), 'utf8').includes(
+      '# Installed by scripts/install-git-hooks.sh.'
+    );
+  const foreign = (name: string) => {
+    mkdirSync(hooksDir(), { recursive: true });
+    writeFileSync(join(hooksDir(), name), '#!/bin/sh\necho mine\n');
+    chmodSync(join(hooksDir(), name), 0o755);
   };
 
   beforeEach(() => git('config', '--local', '--unset', 'core.hooksPath'));
 
-  it('points the repository at .githooks and says how to opt out', () => {
+  it('installs an executable shim in the hooks dir and says how to opt out', () => {
     const { status, stderr, hooksPath } = install();
     expect(status).toBe(0);
-    expect(hooksPath).toBe('.githooks');
-    expect(stderr).toContain('core.hooksPath .git/hooks');
+    expect(hooksPath).toBe('');
+    expect(isShim()).toBe(true);
+    expect(statSync(hookFile()).mode & 0o111).toBe(0o111);
+    expect(stderr).toContain(`core.hooksPath '${hooksDir()}'`);
+  });
+
+  it('opts out with a hooks path that keeps other hooks running in linked worktrees', () => {
+    foreign('commit-msg');
+    writeFileSync(
+      join(hooksDir(), 'commit-msg'),
+      '#!/bin/sh\ntouch "$(git rev-parse --show-toplevel)/commit-msg-ran"\n'
+    );
+    const { stderr } = install();
+    const optOut =
+      /To opt out for good \(later installs leave it alone\): (.*)$/m.exec(
+        stderr
+      );
+    expect(optOut).not.toBeNull();
+    execFileSync('bash', ['-c', optOut![1]], { cwd: repo, env: env() });
+    const worktree = `${repo}-worktree`;
+    git('worktree', 'add', '-q', worktree);
+    try {
+      execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'x'], {
+        cwd: worktree,
+        env: env(),
+      });
+      expect(existsSync(join(worktree, 'commit-msg-ran'))).toBe(true);
+      expect(existsSync(hookFile())).toBe(false);
+      expect(install().stderr).toContain('core.hooksPath is already');
+    } finally {
+      rmSync(worktree, { recursive: true, force: true });
+    }
+  });
+
+  it('updates its own shim quietly on later installs', () => {
+    install();
+    writeFileSync(
+      hookFile(),
+      '#!/usr/bin/env bash\n# Installed by scripts/install-git-hooks.sh.\nexit 1\n'
+    );
+    const { status, stderr } = install();
+    expect(status).toBe(0);
+    expect(stderr).toBe('');
+    expect(readFileSync(hookFile(), 'utf8')).toContain('scripts/pre-commit.ts');
+  });
+
+  it('moves a clone off core.hooksPath=.githooks to the shim', () => {
+    git('config', '--local', 'core.hooksPath', '.githooks');
+    const { status, stderr, hooksPath } = install();
+    expect(status).toBe(0);
+    expect(hooksPath).toBe('');
+    expect(isShim()).toBe(true);
+    expect(stderr).toContain('removed core.hooksPath=.githooks');
+  });
+
+  it('warns instead of failing when it cannot move a clone off .githooks', () => {
+    git('config', '--local', 'core.hooksPath', '.githooks');
+    const gitDir = join(repo, '.git');
+    chmodSync(gitDir, 0o555);
+    try {
+      const { status, stderr, hooksPath } = install();
+      expect(status).toBe(0);
+      expect(stderr).toContain('could not remove core.hooksPath=.githooks');
+      expect(hooksPath).toBe('.githooks');
+    } finally {
+      chmodSync(gitDir, 0o755);
+    }
+  });
+
+  it('never runs a hook that a checked-out branch carries', () => {
+    git('config', '--local', 'core.hooksPath', '.githooks');
+    install();
+    git('switch', '-q', '-c', 'untrusted');
+    mkdirSync(join(repo, '.githooks'));
+    writeFileSync(
+      join(repo, '.githooks', 'post-checkout'),
+      '#!/bin/sh\ntouch "$(git rev-parse --show-toplevel)/ran"\n'
+    );
+    chmodSync(join(repo, '.githooks', 'post-checkout'), 0o755);
+    git('add', '.githooks');
+    git('commit', '-q', '--no-verify', '-m', 'hook');
+    git('switch', '-q', 'staging');
+    git('switch', '-q', 'untrusted');
+    expect(existsSync(join(repo, 'ran'))).toBe(false);
+  });
+
+  it('installs into the shared hooks dir from a linked worktree', () => {
+    const worktree = `${repo}-worktree`;
+    git('worktree', 'add', '-q', worktree);
+    try {
+      expect(install(worktree).status).toBe(0);
+      expect(isShim()).toBe(true);
+    } finally {
+      rmSync(worktree, { recursive: true, force: true });
+    }
   });
 
   it('leaves a global core.hooksPath in charge', () => {
@@ -158,38 +318,83 @@ describe('install-git-hooks.sh', () => {
       '[core]\n\thooksPath = /home/dev/hooks\n'
     );
     expect(install().hooksPath).toBe('');
+    expect(existsSync(hookFile())).toBe(false);
   });
 
   it('leaves an opted-out repository alone on later installs', () => {
     git('config', '--local', 'core.hooksPath', '.git/hooks');
     expect(install().hooksPath).toBe('.git/hooks');
+    expect(existsSync(hookFile())).toBe(false);
   });
 
-  it('leaves active hooks in the default hooks directory in place', () => {
-    writeFileSync(join(hooksDir(), 'commit-msg'), '#!/bin/sh\n');
-    chmodSync(join(hooksDir(), 'commit-msg'), 0o755);
-    expect(install().hooksPath).toBe('');
+  it('leaves a pre-commit hook it did not write in place', () => {
+    foreign('pre-commit');
+    expect(install().stderr).toContain('is not ours');
+    expect(readFileSync(hookFile(), 'utf8')).toBe('#!/bin/sh\necho mine\n');
   });
 
-  it('counts a symlinked hook as active', () => {
+  it('leaves a symlinked pre-commit hook in place', () => {
     const target = join(repo, 'my-pre-commit');
     writeFileSync(target, '#!/bin/sh\n');
-    chmodSync(target, 0o755);
-    symlinkSync(target, join(hooksDir(), 'pre-commit'));
-    expect(install().hooksPath).toBe('');
+    mkdirSync(hooksDir(), { recursive: true });
+    symlinkSync(target, hookFile());
+    install();
+    expect(readFileSync(target, 'utf8')).toBe('#!/bin/sh\n');
   });
 
-  it('warns instead of failing when the config cannot be written', () => {
-    const gitDir = join(repo, '.git');
-    chmodSync(gitDir, 0o555);
+  it('installs beside other hooks, which keep running', () => {
+    foreign('commit-msg');
+    install();
+    expect(isShim()).toBe(true);
+    expect(readFileSync(join(hooksDir(), 'commit-msg'), 'utf8')).toBe(
+      '#!/bin/sh\necho mine\n'
+    );
+  });
+
+  it('warns instead of failing when the hook cannot be written', () => {
+    mkdirSync(hooksDir(), { recursive: true });
+    chmodSync(hooksDir(), 0o555);
     try {
-      const { status, stderr, hooksPath } = install();
+      const { status, stderr } = install();
       expect(status).toBe(0);
-      expect(stderr).toContain('could not set core.hooksPath');
-      expect(hooksPath).toBe('');
+      expect(stderr).toContain('could not write');
+      expect(existsSync(hookFile())).toBe(false);
     } finally {
-      chmodSync(gitDir, 0o755);
+      chmodSync(hooksDir(), 0o755);
     }
+  });
+
+  describe('the installed shim', () => {
+    const runShim = () =>
+      spawnSync('bash', [hookFile()], { cwd: repo, encoding: 'utf8' });
+
+    beforeEach(() => {
+      install();
+      write('notes.md', '# Title\n\n\n\ntext\n');
+      git('add', 'notes.md');
+    });
+
+    it('does nothing on a branch without scripts/pre-commit.ts', () => {
+      const result = runShim();
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe('');
+    });
+
+    it('skips, without failing the commit, where dependencies are not installed', () => {
+      mkdirSync(join(repo, 'scripts'));
+      write('scripts/pre-commit.ts', 'process.exit(1);\n');
+      const result = runShim();
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain('dependencies are not installed here');
+      expect(git('cat-file', 'blob', ':notes.md')).toBe('# Title\n\n\n\ntext');
+    });
+
+    it("runs the checkout's scripts/pre-commit.ts", () => {
+      mkdirSync(join(repo, 'scripts'));
+      mkdirSync(join(repo, 'node_modules'));
+      write('scripts/pre-commit.ts', 'process.exit(3);\n');
+      expect(runShim().status).toBe(3);
+    });
   });
 });
 
@@ -200,7 +405,7 @@ describe('Hook.fix', () => {
     write('notes.md', '# Title\n\n\n\ntext\n');
     git('add', 'notes.md');
 
-    expect(await new Hook(repo).fix('notes.md')).toBe(true);
+    expect(await new Hook(repo).fix(['notes.md'])).toBe(true);
     expect(stagedText('notes.md')).toBe('# Title\n\ntext');
     expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe(
       '# Title\n\ntext\n'
@@ -212,7 +417,7 @@ describe('Hook.fix', () => {
     write('notes.md', '# Title\r\n\r\n\r\n\r\ntext\r\n');
     git('add', 'notes.md');
 
-    expect(await new Hook(repo).fix('notes.md')).toBe(true);
+    expect(await new Hook(repo).fix(['notes.md'])).toBe(true);
     expect(stagedText('notes.md')).toBe('# Title\n\ntext');
     expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe(
       '# Title\r\n\r\ntext\r\n'
@@ -227,7 +432,7 @@ describe('Hook.fix', () => {
     linkSync(join(repo, 'notes.md'), join(repo, 'snapshot.md'));
     git('add', 'notes.md');
 
-    expect(await new Hook(repo).fix('notes.md')).toBe(true);
+    expect(await new Hook(repo).fix(['notes.md'])).toBe(true);
     expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe(
       '# Title\n\ntext\n'
     );
@@ -244,7 +449,7 @@ describe('Hook.fix', () => {
     git('update-index', '--assume-unchanged', 'notes.md');
     write('notes.md', 'local edit\n');
 
-    expect(await new Hook(repo).fix('notes.md')).toBe(true);
+    expect(await new Hook(repo).fix(['notes.md'])).toBe(true);
     expect(stagedText('notes.md')).toBe('# Title\n\ntext');
     expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe('local edit\n');
   });
@@ -254,10 +459,115 @@ describe('Hook.fix', () => {
     git('add', 'notes.md');
     write('notes.md', 'edited meanwhile\n');
 
-    expect(await new Hook(repo).fix('notes.md')).toBe(true);
+    expect(await new Hook(repo).fix(['notes.md'])).toBe(true);
     expect(stagedText('notes.md')).toBe('# Title\n\ntext');
     expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe(
       'edited meanwhile\n'
+    );
+  });
+});
+
+describe('Hook staged state', () => {
+  const stagedText = (file: string) => git('cat-file', 'blob', `:${file}`);
+
+  it('blocks on a file staged again during the run, leaving it as staged in the index and the working file', async () => {
+    write('notes.md', '# Title\n\n\n\ntext\n');
+    git('add', 'notes.md');
+    const hook = new Hook(repo);
+    const snapshot = hook.snapshot(['notes.md']);
+    write('notes.md', '# Title\n\n\n\ntext\n\nmore\n');
+    git('add', 'notes.md');
+
+    expect(await hook.fixSnapshot(snapshot)).toBe(false);
+    expect(stagedText('notes.md')).toBe('# Title\n\n\n\ntext\n\nmore');
+    expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe(
+      '# Title\n\n\n\ntext\n\nmore\n'
+    );
+  });
+
+  it('blocks on a file with nothing to fix that was staged again during the run', async () => {
+    write('clean.md', '# Title\n\ntext\n');
+    git('add', 'clean.md');
+    const hook = new Hook(repo);
+    const snapshot = hook.snapshot(['clean.md']);
+    write('clean.md', '#   Title\n\n\n\ntext\n');
+    git('add', 'clean.md');
+
+    expect(await hook.fixSnapshot(snapshot)).toBe(false);
+  });
+
+  it('fails a check whose staged copy was replaced during the run', async () => {
+    write('clean.md', '# Title\n\ntext\n');
+    git('add', 'clean.md');
+    const hook = new Hook(repo);
+    const snapshot = hook.snapshot(['clean.md']);
+    expect(await hook.checkSnapshot(snapshot)).toBe(true);
+    write('clean.md', '#   Title\n\n\n\ntext\n');
+    git('add', 'clean.md');
+
+    expect(await hook.checkSnapshot(snapshot)).toBe(false);
+  });
+
+  it('judges Prettier ignores by the staged .prettierignore, not the working copy', async () => {
+    write('.prettierignore', '');
+    git('add', '.prettierignore');
+    git('commit', '-q', '-m', 'ignore');
+    write('notes.md', '# Title\n\n\n\ntext\n');
+    git('add', 'notes.md');
+    write('.prettierignore', 'notes.md\n');
+
+    expect(await new Hook(repo).check(['notes.md'])).toBe(false);
+
+    git('add', '.prettierignore');
+    expect(await new Hook(repo).check(['notes.md'])).toBe(true);
+  });
+
+  it('formats with the staged Prettier config, not the working copy', async () => {
+    write('.prettierrc', '{ "singleQuote": true }\n');
+    git('add', '.prettierrc');
+    git('commit', '-q', '-m', 'config');
+    write('quoted.js', 'export const q = "a";\n');
+    git('add', 'quoted.js');
+    write('.prettierrc', '{ "singleQuote": false }\n');
+
+    expect(await new Hook(repo).fix(['quoted.js'])).toBe(true);
+    expect(stagedText('quoted.js')).toBe("export const q = 'a';");
+  });
+
+  it('applies working-tree-encoding once when it stages a fix', async () => {
+    write('.gitattributes', '*.md working-tree-encoding=UTF-16LE\n');
+    git('add', '.gitattributes');
+    git('commit', '-q', '-m', 'encoding');
+    writeFileSync(
+      join(repo, 'notes.md'),
+      Buffer.from('# Title\n\n\n\ntext\n', 'utf16le')
+    );
+    git('add', 'notes.md');
+
+    expect(await new Hook(repo).fix(['notes.md'])).toBe(true);
+    expect(stagedText('notes.md')).toBe('# Title\n\ntext');
+    expect(readFileSync(join(repo, 'notes.md'), 'utf16le')).toBe(
+      '# Title\n\ntext\n'
+    );
+    expect(git('diff', '--name-only')).toBe('');
+  });
+});
+
+describe('.gitattributes', () => {
+  it('checks the shell scripts out with LF endings, which bash needs', () => {
+    const attrs = execFileSync(
+      'git',
+      [
+        'check-attr',
+        'eol',
+        '--',
+        'scripts/install-git-hooks.sh',
+        'scripts/shellcheck.sh',
+      ],
+      { cwd: REPO_ROOT, encoding: 'utf8' }
+    );
+    expect(attrs).toBe(
+      'scripts/install-git-hooks.sh: eol: lf\nscripts/shellcheck.sh: eol: lf\n'
     );
   });
 });
