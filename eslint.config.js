@@ -5,6 +5,11 @@ import unusedImports from "eslint-plugin-unused-imports";
 
 export default tseslint.config(
   eslint.configs.recommended,
+  {
+    linterOptions: {
+      reportUnusedDisableDirectives: "error",
+    },
+  },
   ...tseslint.configs.recommended,
   {
     plugins: {
@@ -15,7 +20,20 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
       "@typescript-eslint/no-require-imports": "off",
       "no-unused-vars": "off",
+      // Dead imports are auto-removed by --fix; other unused bindings opt out with a `_` prefix.
       "unused-imports/no-unused-imports": "error",
+      "unused-imports/no-unused-vars": [
+        "error",
+        {
+          vars: "all",
+          args: "after-used",
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrors: "none",
+          destructuredArrayIgnorePattern: "^_",
+          ignoreRestSiblings: true,
+        },
+      ],
       "no-useless-escape": "off",
     },
   },
