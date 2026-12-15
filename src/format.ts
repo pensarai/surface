@@ -247,7 +247,7 @@ export function formatJson(result: MapResult, options?: FormatOptions): string {
 
 export function formatNdjson(
   result: MapResult,
-  options?: FormatOptions,
+  _options?: FormatOptions,
 ): string {
   const { endpoints } = result;
   const lines: string[] = [];

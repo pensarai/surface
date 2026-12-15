@@ -41,6 +41,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:smoke": "node scripts/smoke-test.mjs",
+    "prepare": "node -e \"require('fs').existsSync('scripts/install-git-hooks.sh') && require('child_process').spawnSync('bash', ['scripts/install-git-hooks.sh'], { stdio: 'inherit' })\"",
     "prepublishOnly": "npm run build && npm run test:smoke",
     "check:dependency-pins": "node scripts/check-dependency-pins.mjs",
     "check:osv-gate": "bun --bun scripts/osv-gate.ts",

@@ -1,6 +1,6 @@
 # GitHub Actions
 
-**When this applies:** changing anything under `.github/` — workflows, reusable workflows or `zizmor.yml`.
+**When this applies:** changing anything under `.github/` — workflows, reusable workflows, `zizmor.yml` or `actionlint.yaml` — or `scripts/shellcheck.sh`.
 
 ## GitHub Actions — pinned to a commit SHA
 
@@ -16,4 +16,5 @@ A tag such as `@v4` can be repointed by whoever controls the action's repository
 - **Checkouts set `persist-credentials: false`** unless a later step runs git against the remote. Prefer `gh api` or `gh release` for tags and releases, which need no saved credential.
 - **CI workflows set a `concurrency` group** that cancels superseded PR runs. A workflow where every event must run (a release, a publish, an event handler) uses a shared group with `queue: max`, so runs go one at a time and up to 100 can wait without being dropped (GitHub cancels any beyond that). Without `queue: max` a group keeps only one pending run and cancels the older one, so `cancel-in-progress: false` alone is not a queue.
 - **PRs run zizmor offline; the online audits run every morning.** A new advisory on a pinned action must not turn every PR red, so `ci.yml` sets `online-audits: false`. `security-scan.yml` runs zizmor with its online audits (known-vulnerable actions, impostor commits, version comments that do not match their SHA) from the pinned release binary in the daily scan, where a finding fails the run (see [`dependencies.md`](dependencies.md#advisories-in-what-is-already-merged--the-daily-scan)). Surface is public, so the run shows only the count; `GH_TOKEN=$(gh auth token) zizmor --pedantic .` shows the findings. A flagged action is fixed by opening its update from Renovate's dependency dashboard.
+- **Workflows and shell scripts are linted for correctness** by the `shell-and-workflow-lint` job in `ci.yml`: actionlint on every workflow (including the scripts in `run:` steps), and shellcheck at warning severity on every tracked shell script (`scripts/shellcheck.sh`: each `*.sh`, and any file with a shell shebang). Run both locally with `actionlint` and `scripts/shellcheck.sh`, at the versions pinned there. actionlint's config is `.github/actionlint.yaml`; it ignores only GitHub syntax actionlint does not know yet.
 - **Never disable an audit or add an ignore to get a check green.** Each ignore in `.github/zizmor.yml` or inline `# zizmor: ignore[...]` comment says why the finding is safe. A new one needs the same, and a review. Otherwise fix the finding, or ask.
