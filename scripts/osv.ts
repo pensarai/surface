@@ -285,6 +285,56 @@ const DEPENDENCY_FIELDS = [
   'peerDependencies',
 ] as const;
 
+export const isPipRequirements = (path: string) =>
+  /^requirements.*\.txt$/.test(basename(path));
+
+export function comparePipVersions(a: string, b: string): number | null {
+  const release = /^\d+(?:\.\d+)*$/;
+  const leftRelease = a.replace(/^v/i, '');
+  const rightRelease = b.replace(/^v/i, '');
+  if (!release.test(leftRelease) || !release.test(rightRelease)) return null;
+  const x = leftRelease.split('.');
+  const y = rightRelease.split('.');
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const left = BigInt(x[i] ?? '0');
+    const right = BigInt(y[i] ?? '0');
+    if (left !== right) return left > right ? 1 : -1;
+  }
+  return 0;
+}
+
+const normalizePipName = (name: string) =>
+  name.toLowerCase().replace(/[-_.]+/g, '-');
+
+export function normalizePipPackage(pkg: string): string {
+  const at = pkg.lastIndexOf('@');
+  return `${normalizePipName(pkg.slice(0, at))}${pkg.slice(at)}`;
+}
+
+export function pinnedRequirements(path: string, text: string): Set<string> {
+  const registry = new Set<string>();
+  const lines = text
+    .replace(/^[^\S\r\n]*#.*$/gm, '')
+    .replace(/\\\r?\n/g, '')
+    .split(/\r?\n/);
+  for (const [i, raw] of lines.entries()) {
+    const line = raw.replace(/(?:^|\s)#.*$/, '').trim();
+    if (!line || line === '--require-hashes') continue;
+    const requirement = line.replace(/\s+--hash(?:=|\s+)\S+/g, '').trim();
+    const pin =
+      /^([\w.-]+)(?:\[[\w., -]+\])?\s*==\s*([\w.!+-]+)(?:\s*;\s*.+)?$/.exec(
+        requirement
+      );
+    if (!pin)
+      throw new Error(
+        `${path}: requirement ${i + 1} must be an exact registry pin`
+      );
+    const [, name, version] = pin;
+    registry.add(`${normalizePipName(name!)}@${version}`);
+  }
+  return registry;
+}
+
 /**
  * The installed copies, as `name@version`, of the packages a manifest in the
  * lockfile asks for by name: bun.lock's `workspaces`, or the root and workspace
