@@ -951,6 +951,29 @@ const PACKAGE_LOCK = JSON.stringify({
 });
 
 describe('lockedPackages', () => {
+  it('reads exact pip pins with hashes, comments, continuations and normalized names', () => {
+    const text = [
+      '--require-hashes',
+      '# comment ending in \\',
+      'Typing_Extensions==4.15.0 \\',
+      '  --hash=sha256:abc # comment',
+      'typing-extensions==4.15.0 --hash sha256:abc',
+    ].join('\n');
+    expect(lockedPackages('requirements-dev.txt', text)).toEqual({
+      registry: new Set(['typing-extensions@4.15.0']),
+      other: 0,
+    });
+  });
+
+  it.each(['urllib3>=1.26', '-r other.txt', 'pkg==1.*'])(
+    'rejects an unsupported pip declaration: %s',
+    (line) => {
+      expect(() => lockedPackages('requirements.txt', line)).toThrow(
+        'requirement 1 must be an exact registry pin'
+      );
+    }
+  );
+
   it('reads the distinct registry packages of a bun.lock, aliases under their real name', () => {
     const locked = lockedPackages('bun.lock', BUN_LOCK);
     expect([...locked.registry].sort()).toEqual([
@@ -1017,7 +1040,7 @@ describe('lockedPackages', () => {
       )
     ).toThrow('no packages map');
     expect(() => lockedPackages('yarn.lock', '')).toThrow(
-      'reads bun.lock and package-lock.json only'
+      'reads bun.lock, package-lock.json and requirements*.txt only'
     );
     expect(() => lockedPackages('bun.lock', '{ "packages": ')).toThrow(
       SyntaxError
@@ -1195,6 +1218,108 @@ describe('GATED_LOCKFILES', () => {
   it('lists only lockfiles that exist', () => {
     for (const lockfile of GATED_LOCKFILES)
       expect(existsSync(join(repoRoot, lockfile)), lockfile).toBe(true);
+  });
+});
+
+describe('tracked requirements discovery', () => {
+  it('scans root and nested requirements in both modes, using the merge base for the PR', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'osv-requirements-test-'));
+    try {
+      const script = join(__dirname, 'osv-gate.ts');
+      const git = (...args: string[]) => {
+        const res = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+        expect(res.status, res.stderr).toBe(0);
+      };
+      const fixtureDir = 'src/extractors/__fixtures__/fake';
+      mkdirSync(join(repo, fixtureDir), { recursive: true });
+      mkdirSync(join(repo, 'python app'));
+      writeFileSync(join(repo, 'bun.lock'), '{"packages":{}}');
+      writeFileSync(join(repo, 'osv-scanner.toml'), '');
+      writeFileSync(join(repo, 'requirements.txt'), 'Example_Pkg==1.2');
+      writeFileSync(join(repo, fixtureDir, 'requirements.txt'), 'fake');
+      git('init', '-q');
+      git('add', '.');
+      git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
+      writeFileSync(join(repo, 'requirements.txt'), 'Example_Pkg==1.2.3');
+      writeFileSync(
+        join(repo, 'python app/requirements-dev.txt'),
+        'example-pkg==1.2'
+      );
+      writeFileSync(
+        join(repo, 'python app/requirements-empty.txt'),
+        '# no pins'
+      );
+      writeFileSync(join(repo, 'requirements-untracked.txt'), 'untracked');
+      git('add', 'requirements.txt', 'python app');
+      writeFileSync(
+        join(repo, 'osv-scanner'),
+        [
+          '#!/usr/bin/env bun',
+          'import { readFileSync } from "node:fs";',
+          'const results = process.argv.flatMap((arg, i, args) => {',
+          '  if (arg !== "-L") return [];',
+          '  const path = args[i + 1];',
+          '  const version = readFileSync(path, "utf8").split("==")[1];',
+          '  if (!version) process.exit(3);',
+          '  const packages = [{ package: { name: "Example_Pkg", version, ecosystem: "PyPI" },',
+          '    groups: [{ ids: ["GHSA-test"], max_severity: "8.0" }] }];',
+          '  return [{ source: { path }, packages }];',
+          '});',
+          'console.log(JSON.stringify({ results }));',
+          'process.exit(1);',
+        ].join('\n'),
+        { mode: 0o755 }
+      );
+      const run = (...args: string[]) =>
+        spawnSync('bun', [script, ...args], {
+          cwd: repo,
+          encoding: 'utf8',
+          env: { ...process.env, PATH: `${repo}:${process.env.PATH}` },
+        });
+
+      const pr = run('--base', 'HEAD', '--redact');
+      expect(pr.status, pr.stderr).toBe(1);
+      expect(pr.stdout).toContain(
+        'No critical, high or malware advisories introduced in `requirements.txt`.'
+      );
+      expect(pr.stdout).toContain(
+        '`python app/requirements-dev.txt` is new in this PR'
+      );
+      expect(pr.stdout).toContain(
+        'file=python app/requirements-dev.txt,title=Vulnerable dependency::Example_Pkg@1.2 GHSA-test'
+      );
+      expect(pr.stdout).toContain(
+        'read all 0 registry packages locked in `python app/requirements-empty.txt`'
+      );
+
+      const full = run('--full', '--json');
+      expect(full.status, full.stderr).toBe(1);
+      const report = JSON.parse(full.stdout);
+      expect(report.lockfiles).toEqual([
+        'bun.lock',
+        'python app/requirements-dev.txt',
+        'python app/requirements-empty.txt',
+        'requirements.txt',
+      ]);
+      expect(report.problems).toEqual([]);
+      expect(
+        report.findings.map((finding: { lockfile: string }) => finding.lockfile)
+      ).toEqual(['python app/requirements-dev.txt', 'requirements.txt']);
+      const redacted = run('--full', '--redact');
+      expect(redacted.status, redacted.stderr).toBe(1);
+      expect(redacted.stdout).toContain(
+        '2 unaccepted critical, high or malware advisories'
+      );
+      expect(redacted.stdout).not.toMatch(/GHSA-test|Example_Pkg|requirements/);
+
+      writeFileSync(join(repo, 'requirements.txt'), 'example-pkg>=1.2');
+      const invalid = run('--full', '--redact');
+      expect(invalid.status).toBe(2);
+      expect(invalid.stdout).toContain('OSV scan did not complete');
+      expect(invalid.stdout).not.toContain('requirements.txt');
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
 

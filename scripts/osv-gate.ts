@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Fails a PR that introduces a dependency with a critical or high advisory, or
- * any malware advisory, in any gated lockfile (`GATED_LOCKFILES`), or whose
- * lockfile holds a registry package osv-scanner did not read.
+ * any malware advisory, in any gated lockfile or pip requirements file, or
+ * whose dependency file holds a registry package osv-scanner did not read.
  *
  * Every gated lockfile, from the head checkout and the base ref's copy, is
  * scanned offline in one `osv-scanner` run, so all of them match one advisory
@@ -49,14 +49,18 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import {
+  comparePipVersions,
   compareVersions,
   directDependencies,
   findingsFromScan,
   ignoredPackagesFrom,
   ignoredVulnsFrom,
+  isPipRequirements,
   likelyFix,
+  normalizePipPackage,
   packageVersions,
   parseJsonWithTrailingCommas,
+  pinnedRequirements,
   splitBySource,
   type LikelyFix,
   type OsvFinding,
@@ -75,7 +79,11 @@ export interface GateResult {
 const isBlocking = (f: OsvFinding) =>
   f.malware || f.severity === 'critical' || f.severity === 'high';
 
-export function compareScans(base: OsvScan, head: OsvScan): GateResult {
+export function compareScans(
+  base: OsvScan,
+  head: OsvScan,
+  compare = compareVersions
+): GateResult {
   // Two findings are the same advisory on the same package when any id or
   // alias matches: osv-scanner's group ids are only sorted, so the first id can
   // change between scans when the duplicate records that apply change.
@@ -98,7 +106,7 @@ export function compareScans(base: OsvScan, head: OsvScan): GateResult {
     // or an extra affected version is introduced. Walking the added versions
     // in ascending order, each consumes the smallest unconsumed removed version
     // it is newer than. Versions the gate cannot order are introduced too.
-    const byVersion = (a: string, b: string) => compareVersions(a, b) ?? 0;
+    const byVersion = (a: string, b: string) => compare(a, b) ?? 0;
     const headVersions = new Set(
       headFindings.filter((x) => same(x, h)).map((x) => x.version)
     );
@@ -110,7 +118,7 @@ export function compareScans(base: OsvScan, head: OsvScan): GateResult {
       .sort(byVersion);
     const upgrades = new Set<string>();
     for (const a of added) {
-      const i = removed.findIndex((r) => (compareVersions(a, r) ?? 0) > 0);
+      const i = removed.findIndex((r) => (compare(a, r) ?? 0) > 0);
       if (i === -1) continue;
       removed.splice(i, 1);
       upgrades.add(a);
@@ -588,6 +596,20 @@ export const GATED_LOCKFILES = [
   'bun.lock',
 ];
 
+function gatedLockfiles(): string[] {
+  const requirements = git([
+    'ls-files',
+    '-z',
+    '--',
+    ':(glob)**/requirements*.txt',
+    // Extractor fixtures are detection inputs, not installed dependencies.
+    ':(exclude,glob)src/extractors/__fixtures__/**',
+  ])
+    .split('\0')
+    .filter(Boolean);
+  return [...new Set([...GATED_LOCKFILES, ...requirements])];
+}
+
 function git(args: string[]): string {
   const res = spawnSync('git', args, {
     encoding: 'utf8',
@@ -711,7 +733,10 @@ export function scanAndCompare(
   return pairs.map((p) => {
     const base: OsvScan = p.base ? scans.shift()! : { results: [] };
     const head = scans.shift()!;
-    return { base, head, result: compareScans(base, head), ignored };
+    const compare = isPipRequirements(p.head)
+      ? comparePipVersions
+      : compareVersions;
+    return { base, head, result: compareScans(base, head, compare), ignored };
   });
 }
 
@@ -745,10 +770,12 @@ export interface LockedPackages {
  *   the path after the last `node_modules/`.
  */
 export function lockedPackages(path: string, text: string): LockedPackages {
+  if (isPipRequirements(path))
+    return { registry: pinnedRequirements(path, text), other: 0 };
   const isBun = basename(path) === 'bun.lock';
   if (!isBun && basename(path) !== 'package-lock.json')
     throw new Error(
-      `${path}: the gate reads bun.lock and package-lock.json only`
+      `${path}: the gate reads bun.lock, package-lock.json and requirements*.txt only`
     );
   const lock = (
     isBun ? parseJsonWithTrailingCommas(text) : JSON.parse(text)
@@ -827,14 +854,20 @@ export interface Coverage {
 export function unreadPackages(
   locked: LockedPackages,
   scan: OsvScan,
-  ignored: Set<string>
+  ignored: Set<string>,
+  path = ''
 ): Coverage {
   const read = packageVersions(scan);
+  const pip = isPipRequirements(path);
+  const readIds = pip ? new Set([...read].map(normalizePipPackage)) : read;
+  const ignoredIds = pip
+    ? new Set([...ignored].map(normalizePipPackage))
+    : ignored;
   const missing: string[] = [];
   const hidden: string[] = [];
   for (const p of [...locked.registry].sort()) {
-    if (read.has(p)) continue;
-    (ignored.has(p) ? hidden : missing).push(p);
+    if (readIds.has(p)) continue;
+    (ignoredIds.has(p) ? hidden : missing).push(p);
   }
   return { total: locked.registry.size, other: locked.other, missing, hidden };
 }
@@ -895,7 +928,7 @@ export function renderFullSummary(report: FullScanReport): string {
   const lines = [
     '## Full OSV scan',
     '',
-    `Every lockfile in \`GATED_LOCKFILES\`: ${report.lockfiles.map((l) => `\`${l}\``).join(', ')}.`,
+    `Gated lockfiles and requirements: ${report.lockfiles.map((l) => `\`${l}\``).join(', ')}.`,
     '',
   ];
   for (const p of report.problems) lines.push(`**Not checked:** ${p}`, '');
@@ -1008,12 +1041,12 @@ function fullScanReport(): FullScanReport {
   const problems = invalidExceptions(osvConfig);
   if (problems.length)
     throw new Error(`osv-scanner.toml: ${problems.join('; ')}`);
-  const texts = GATED_LOCKFILES.map((l) => readFileSync(l, 'utf8'));
-  const paths = GATED_LOCKFILES.map((l) => resolve(l));
+  const lockfiles = gatedLockfiles();
+  const texts = lockfiles.map((l) => readFileSync(l, 'utf8'));
+  const paths = lockfiles.map((l) => resolve(l));
   const empty = new Set(
     paths.filter(
-      (_, i) =>
-        lockedPackages(GATED_LOCKFILES[i]!, texts[i]!).registry.size === 0
+      (_, i) => lockedPackages(lockfiles[i]!, texts[i]!).registry.size === 0
     )
   );
   const toScan = paths.filter((p) => !empty.has(p));
@@ -1024,18 +1057,19 @@ function fullScanReport(): FullScanReport {
   const scans = splitBySource(scanned, paths, empty);
   const report: FullScanReport = {
     scanner: 'osv',
-    lockfiles: GATED_LOCKFILES,
+    lockfiles,
     findings: [],
     problems: fullScanExceptionProblems(osvConfig),
     staleExceptions: [],
   };
   let fullyRead = true;
-  GATED_LOCKFILES.forEach((lockfile, i) => {
+  lockfiles.forEach((lockfile, i) => {
     const text = texts[i]!;
     const coverage = unreadPackages(
       lockedPackages(lockfile, text),
       scans[i]!,
-      scanned.ignoredPackages ?? new Set()
+      scanned.ignoredPackages ?? new Set(),
+      lockfile
     );
     if (coverage.missing.length) {
       fullyRead = false;
@@ -1047,7 +1081,9 @@ function fullScanReport(): FullScanReport {
       ...fullScanFindings(
         scans[i]!,
         lockfile,
-        directDependencies(lockfile, text)
+        isPipRequirements(lockfile)
+          ? packageVersions(scans[i]!)
+          : directDependencies(lockfile, text)
       )
     );
   });
@@ -1140,7 +1176,7 @@ async function main(): Promise<void> {
     coverage: LockfileCoverage;
   }[];
   try {
-    const pairs = GATED_LOCKFILES.map((lockfile, i) => {
+    const pairs = gatedLockfiles().map((lockfile, i) => {
       const headText = readFileSync(lockfile, 'utf8');
       const baseText = gitFileAt(mergeBase, lockfile);
       let base: string | null = null;
@@ -1162,7 +1198,8 @@ async function main(): Promise<void> {
           head: unreadPackages(
             lockedPackages(lockfile, headText),
             scanned.head,
-            scanned.ignored
+            scanned.ignored,
+            lockfile
           ),
           base:
             baseText === null
@@ -1170,7 +1207,8 @@ async function main(): Promise<void> {
               : unreadPackages(
                   lockedPackages(lockfile, baseText),
                   scanned.base,
-                  scanned.ignored
+                  scanned.ignored,
+                  lockfile
                 ),
         },
       };
@@ -1188,14 +1226,22 @@ async function main(): Promise<void> {
   }
 
   const licenses = await lookupLicenses([
-    ...new Set(gated.flatMap((g) => g.result.addedPackages)),
+    ...new Set(
+      gated
+        .filter((g) => !isPipRequirements(g.lockfile))
+        .flatMap((g) => g.result.addedPackages)
+    ),
   ]);
 
   let failed = false;
   for (const { lockfile, result, coverage } of gated) {
-    const summary = renderSummary(result, licenses, lockfile, coverage, {
-      redact,
-    });
+    const summary = renderSummary(
+      result,
+      isPipRequirements(lockfile) ? new Map() : licenses,
+      lockfile,
+      coverage,
+      { redact }
+    );
     console.log(summary);
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
