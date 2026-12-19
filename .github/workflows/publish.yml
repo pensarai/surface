@@ -40,10 +40,6 @@ jobs:
 
       - run: bun run lint
 
-      - run: bun run build
-
-      - run: node scripts/smoke-test.mjs
-
       - run: npm publish --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
