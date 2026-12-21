@@ -108,7 +108,6 @@ export function endpoint(e: {
   auth?: string[];
   transport?: EndpointTransport;
   grpc?: GrpcMeta;
-  service?: string;
   handlerFile?: string;
   serviceRoot?: string;
 }): EndpointInfo {
@@ -126,7 +125,6 @@ export function endpoint(e: {
   };
   if (e.transport) ep.transport = e.transport;
   if (e.grpc) ep.grpc = e.grpc;
-  if (e.service) ep.service = e.service;
   if (e.handlerFile) ep.handlerFile = e.handlerFile;
   if (e.serviceRoot) ep.serviceRoot = e.serviceRoot;
   return ep;
