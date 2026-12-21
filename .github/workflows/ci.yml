@@ -40,8 +40,6 @@ jobs:
       - name: OSV exceptions
         run: bun run check:osv-config
 
-      - run: bun run tsc
-
       - run: bun run format:check
 
       - run: node scripts/check-dependency-pins.mjs
@@ -52,9 +50,33 @@ jobs:
       # covers them too).
       - run: bunx vitest run scripts/
 
-      - run: bun run build
+      - name: Typecheck and build
+        shell: bash
+        run: |
+          bun run tsc >"$RUNNER_TEMP/typecheck.log" 2>&1 &
+          typecheck_pid=$!
+          bun run build >"$RUNNER_TEMP/build.log" 2>&1 &
+          build_pid=$!
 
-      - run: node scripts/smoke-test.mjs
+          status=0
+          echo "::group::Typecheck"
+          wait "$typecheck_pid" || {
+            echo "::error::bun run tsc failed (exit $?)"
+            status=1
+          }
+          cat "$RUNNER_TEMP/typecheck.log"
+          echo "::endgroup::"
+
+          echo "::group::Build"
+          wait "$build_pid" || {
+            echo "::error::bun run build failed (exit $?)"
+            status=1
+          }
+          cat "$RUNNER_TEMP/build.log"
+          echo "::endgroup::"
+          exit "$status"
+
+      - run: bun run test:smoke
 
   zizmor:
     name: zizmor

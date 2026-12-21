@@ -30,6 +30,8 @@
     "node_modules",
     "dist",
     "build",
+    "tsup.config.bundled_*.mjs",
+    "tsup.config.bundled_*.cjs",
     "scripts/fixtures",
     "src/extractors/__fixtures__",
     // Copied verbatim from pensarai/console, whose tsconfig does not set
