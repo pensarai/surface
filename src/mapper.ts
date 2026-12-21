@@ -355,7 +355,6 @@ export function mapRaw(
   // in that case the service is resolved from the handler's package root.
   const resolveService = createResolver(services);
   for (const ep of endpoints) {
-    if (ep.service) continue;
     if (ep.serviceRoot) {
       const viaRoot = resolveService(ep.serviceRoot);
       if (viaRoot) {
