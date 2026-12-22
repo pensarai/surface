@@ -46,9 +46,7 @@ jobs:
 
       - run: node --test scripts/check-dependency-pins.test.mjs
 
-      # The osv gate and the daily scan's report (vitest; `bun run test`
-      # covers them too).
-      - run: bunx vitest run scripts/
+      - run: bun run test
 
       - name: Typecheck and build
         shell: bash
