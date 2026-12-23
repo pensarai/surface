@@ -343,6 +343,39 @@ describe('scanAndCompare', () => {
   ) => ({ base, head, baseText, headText });
   const pair = [pairOf('/base/bun.lock', '/head/bun.lock')];
 
+  it.each([
+    ['1.26', '1.26.4', false],
+    ['1.26.4', '1.26', true],
+    ['v1.26', 'V1.26.4', false],
+    ['V1.26.4', 'v1.26', true],
+    ['1.26', '1.26.0', true],
+    ['1.26rc1', '1.26', true],
+  ] as const)(
+    'classifies an affected PyPI version change from %s to %s',
+    (from, to, blocked) => {
+      const base = '/base/requirements.txt';
+      const head = '/head/requirements.txt';
+      const affected = (version: string) => {
+        const entry = pkg('example-pkg', version, [
+          { id: 'GHSA-test', score: '8.1' },
+        ]);
+        entry.package.ecosystem = 'PyPI';
+        return entry;
+      };
+      const [{ result }] = scanAndCompare(
+        [pairOf(base, head, `example-pkg==${from}`, `example-pkg==${to}`)],
+        'osv-scanner.toml',
+        fakeScanner([], { [base]: [affected(from)], [head]: [affected(to)] })
+      );
+      expect(result.blocking.map((f) => f.version)).toEqual(
+        blocked ? [to] : []
+      );
+      expect(result.existing.map((f) => f.version)).toEqual(
+        blocked ? [] : [to]
+      );
+    }
+  );
+
   it('scans both lockfiles in one run, with the config and one database download', () => {
     const calls: ScanCall[] = [];
     scanAndCompare(
@@ -965,14 +998,16 @@ describe('lockedPackages', () => {
     });
   });
 
-  it.each(['urllib3>=1.26', '-r other.txt', 'pkg==1.*'])(
-    'rejects an unsupported pip declaration: %s',
-    (line) => {
-      expect(() => lockedPackages('requirements.txt', line)).toThrow(
-        'requirement 1 must be an exact registry pin'
-      );
-    }
-  );
+  it.each([
+    'urllib3>=1.26',
+    '-r other.txt',
+    'pkg==1.*',
+    'example-pkg @ https://example.test/file.whl',
+  ])('rejects an unsupported pip declaration: %s', (line) => {
+    expect(() => lockedPackages('requirements.txt', line)).toThrow(
+      'requirement 1 must be an exact registry pin'
+    );
+  });
 
   it('reads the distinct registry packages of a bun.lock, aliases under their real name', () => {
     const locked = lockedPackages('bun.lock', BUN_LOCK);

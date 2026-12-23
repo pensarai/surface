@@ -311,7 +311,7 @@ export function normalizePipPackage(pkg: string): string {
   return `${normalizePipName(pkg.slice(0, at))}${pkg.slice(at)}`;
 }
 
-export function pinnedRequirements(path: string, text: string): Set<string> {
+export function pinnedRequirements(path: string, text: string) {
   const registry = new Set<string>();
   const lines = text
     .replace(/^[^\S\r\n]*#.*$/gm, '')
@@ -332,7 +332,7 @@ export function pinnedRequirements(path: string, text: string): Set<string> {
     const [, name, version] = pin;
     registry.add(`${normalizePipName(name!)}@${version}`);
   }
-  return registry;
+  return { registry, other: 0 };
 }
 
 /**

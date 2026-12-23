@@ -770,8 +770,7 @@ export interface LockedPackages {
  *   the path after the last `node_modules/`.
  */
 export function lockedPackages(path: string, text: string): LockedPackages {
-  if (isPipRequirements(path))
-    return { registry: pinnedRequirements(path, text), other: 0 };
+  if (isPipRequirements(path)) return pinnedRequirements(path, text);
   const isBun = basename(path) === 'bun.lock';
   if (!isBun && basename(path) !== 'package-lock.json')
     throw new Error(
